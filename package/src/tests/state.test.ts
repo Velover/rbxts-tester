@@ -1,5 +1,5 @@
 /// <reference types="@rbxts/types" />
-import { testInit, test, expect, runTests } from "../test";
+import { testInit, test, expect, runTests } from "@rbxts/tester";
 import { Blackboard } from "@rbxts/state-management";
 
 testInit(() => {

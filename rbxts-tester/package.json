@@ -1,0 +1,40 @@
+{
+  "name": "rbxts-tester",
+  "version": "0.1.0",
+  "description": "CLI test runner for roblox-ts packages — runs compiled .test.luau files via Lune",
+  "main": "bin/rbxts-tester.js",
+  "bin": {
+    "rbxts-tester": "bin/rbxts-tester.js"
+  },
+  "scripts": {
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "files": [
+    "bin/",
+    "runner/",
+    "vendor/",
+    "scripts/",
+    "README.md"
+  ],
+  "keywords": [
+    "roblox-ts",
+    "roblox",
+    "luau",
+    "lune",
+    "test-runner",
+    "testing"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=16"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ]
+}

@@ -37,6 +37,7 @@
     "@rbxts/api-dump-fetcher": "^1.0.2",
     "@rbxts/charm": "^0.10.0",
     "@rbxts/services": "^1.6.0",
-    "@rbxts/state-management": "^0.3.8"
+    "@rbxts/state-management": "^0.3.8",
+    "@rbxts/tester": "file:../rbxts-tester-pkg"
   }
 }

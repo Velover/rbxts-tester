@@ -1,4 +1,4 @@
-// test.ts — Minimal jest-like test framework for roblox-ts
+// @rbxts/tester — Minimal jest-like test framework for roblox-ts
 // Only runs when _G.test_env === true (injected by the runner)
 
 const _g = _G as Record<string, unknown>;
@@ -98,7 +98,55 @@ export function expect<T>(value: T) {
 				error(`Expected nil but got ${tostring(value)}`, 2);
 			}
 		},
-		never() {
+		never: {
+			toBe(expected: T) {
+				if (value === expected) {
+					error(`Expected not ${tostring(expected)} but got ${tostring(value)}`, 2);
+				}
+			},
+			toEqual(expected: T) {
+				if (type(value) === "table" && type(expected) === "table") {
+					const v = value as Record<string, unknown>;
+					const e = expected as Record<string, unknown>;
+					let equal = true;
+					for (const [k, ev] of pairs(e)) {
+						if (v[k] !== ev) {
+							equal = false;
+							break;
+						}
+					}
+					if (equal) {
+						for (const [k] of pairs(v)) {
+							if (e[k] === undefined) {
+								equal = false;
+								break;
+							}
+						}
+					}
+					if (equal) {
+						error(`Expected values to not be equal`, 2);
+					}
+				} else if (value === expected) {
+					error(`Expected not ${tostring(expected)} but got ${tostring(value)}`, 2);
+				}
+			},
+			toBeTruthy() {
+				if (value !== 0 && value === (value as unknown as number) && value !== ("" as unknown as T) && value) {
+					error(`Expected falsy but got ${tostring(value)}`, 2);
+				}
+			},
+			toBeFalsy() {
+				if (!(value !== 0 && value === (value as unknown as number) && value !== ("" as unknown as T) && value)) {
+					error(`Expected truthy but got ${tostring(value)}`, 2);
+				}
+			},
+			toBeNil() {
+				if (value === undefined) {
+					error(`Expected not nil but got nil`, 2);
+				}
+			},
+		},
+		unreachable() {
 			error(`Expected never reached but got: ${tostring(value)}`, 2);
 		},
 		toThrow() {

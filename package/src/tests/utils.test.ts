@@ -1,6 +1,6 @@
 // utils.test.ts — Tests for string/array utility functions
 
-import { testInit, test, expect, runTests, it } from "../test";
+import { testInit, test, expect, runTests, it } from "@rbxts/tester";
 import { reverseString, sum, unique } from "../utils";
 
 // testInit only runs when _G.test_env === true

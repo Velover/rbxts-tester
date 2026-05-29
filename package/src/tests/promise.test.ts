@@ -1,5 +1,5 @@
 /// <reference types="@rbxts/types" />
-import { testInit, test, expect, runTests } from "../test";
+import { testInit, test, expect, runTests } from "@rbxts/tester";
 
 testInit(() => {
 	print("[promise.test] Setting up Promise test environment...");

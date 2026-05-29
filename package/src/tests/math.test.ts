@@ -1,6 +1,6 @@
 // math.test.ts — Tests for math utility functions
 
-import { testInit, test, expect, runTests, beforeEach } from "../test";
+import { testInit, test, expect, runTests, beforeEach } from "@rbxts/tester";
 import { add, multiply, factorial, fibonacci, isPrime, clamp, lerp } from "../utils";
 
 // testInit only runs when _G.test_env === true

@@ -1,6 +1,6 @@
 /// <reference types="@rbxts/types" />
 
-import { test, expect, testInit, runTests } from "../test";
+import { test, expect, testInit, runTests } from "@rbxts/tester";
 import { ApiDumpConstants, CompressAndEncode, DecodeAndDecompress, RoundTrip } from "@rbxts/api-dump-fetcher";
 
 testInit(() => {
