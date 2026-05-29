@@ -16,11 +16,115 @@ export type Instance = {
 	Name: string,
 	ClassName: string,
 	Parent: Instance?,
+	Archivable: boolean,
 	_children: { Instance },
 	_source: string?, -- file path for ModuleScripts
 	_cached: any?, -- cached require result
 	_env: { [string]: any }?, -- per-module environment override
+	_destroyed: boolean?,
+	_tags: { string }?,
+	_attributes: { [string]: any }?,
+	-- Signals (lazily created)
+	ChildAdded: RBXScriptSignal?,
+	ChildRemoved: RBXScriptSignal?,
+	AncestryChanged: RBXScriptSignal?,
+	DescendantAdded: RBXScriptSignal?,
+	DescendantRemoving: RBXScriptSignal?,
+	Destroying: RBXScriptSignal?,
 }
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- RBXScriptSignal / RBXScriptConnection
+-- ═══════════════════════════════════════════════════════════════════════════
+
+export type RBXScriptConnection = {
+	Connected: boolean,
+	Disconnect: (self: RBXScriptConnection) -> (),
+}
+
+export type RBXScriptSignal = {
+	Connect: (self: RBXScriptSignal, callback: (...any) -> ()) -> RBXScriptConnection,
+	Wait: (self: RBXScriptSignal) -> ...any,
+	Once: (self: RBXScriptSignal, callback: (...any) -> ()) -> RBXScriptConnection,
+}
+
+local SignalMetatable: RBXScriptSignal = {} :: any
+SignalMetatable.__index = SignalMetatable
+
+function SignalMetatable:Connect(callback: (...any) -> ()): RBXScriptConnection
+	local signal = self :: any
+	local connections = signal._connections
+
+	local connection: RBXScriptConnection = {
+		Connected = true,
+		Disconnect = function(conn: RBXScriptConnection)
+			if conn.Connected then
+				conn.Connected = false
+				for i, c in connections do
+					if c == conn then
+						table.remove(connections, i)
+						break
+					end
+				end
+			end
+		end,
+	}
+
+	table.insert(connections, connection)
+	signal._callbacks[connection] = callback
+	return connection
+end
+
+function SignalMetatable:Wait(): ...any
+	local signal = self :: any
+	local thread = coroutine.running()
+	local conn: RBXScriptConnection
+	conn = self:Connect(function(...)
+		conn:Disconnect()
+		coroutine.resume(thread, ...)
+	end)
+	return coroutine.yield()
+end
+
+function SignalMetatable:Once(callback: (...any) -> ()): RBXScriptConnection
+	local conn: RBXScriptConnection
+	conn = self:Connect(function(...)
+		conn:Disconnect()
+		callback(...)
+	end)
+	return conn
+end
+
+local function createSignal(): RBXScriptSignal
+	local signal = setmetatable({
+		_connections = {} :: { RBXScriptConnection },
+		_callbacks = {} :: { [RBXScriptConnection]: (...any) -> () },
+	}, SignalMetatable) :: any
+	return signal
+end
+
+local function fireSignal(signal: RBXScriptSignal, ...: any)
+	local sig = signal :: any
+	-- Copy to avoid issues if callbacks disconnect during iteration
+	local snapshot = table.clone(sig._connections)
+	for _, conn in snapshot do
+		if conn.Connected then
+			local cb = sig._callbacks[conn]
+			if cb then
+				cb(...)
+			end
+		end
+	end
+end
+
+local function disconnectAllSignals(signal: RBXScriptSignal)
+	local sig = signal :: any
+	for _, conn in sig._connections do
+		conn.Connected = false
+	end
+	table.clear(sig._connections)
+	table.clear(sig._callbacks)
+end
 
 local Instance = {}
 
@@ -37,6 +141,11 @@ Instance.__index = function(self: Instance, key: string): any
 	-- Check Parent (stored externally)
 	if key == "Parent" then
 		return parents[self]
+	end
+	-- Lazily create signals on access
+	if key == "ChildAdded" or key == "ChildRemoved" or key == "AncestryChanged"
+		or key == "DescendantAdded" or key == "DescendantRemoving" or key == "Destroying" then
+		return getOrCreateSignal(self, key)
 	end
 	-- Fall back to child lookup (Roblox: instance.Name resolves children)
 	if type(key) == "string" then
@@ -55,6 +164,11 @@ Instance.__newindex = function(self: Instance, key: string, value: any)
 			for i = #children, 1, -1 do
 				if children[i] == self then
 					table.remove(children, i)
+					-- Fire ChildRemoved on old parent
+					local oldSignals = signals[oldParent]
+					if oldSignals and oldSignals.ChildRemoved then
+						fireSignal(oldSignals.ChildRemoved, self)
+					end
 					break
 				end
 			end
@@ -73,7 +187,17 @@ Instance.__newindex = function(self: Instance, key: string, value: any)
 			end
 			if not alreadyChild then
 				table.insert(children, self)
+				-- Fire ChildAdded on new parent
+				local newSignals = signals[value]
+				if newSignals and newSignals.ChildAdded then
+					fireSignal(newSignals.ChildAdded, self)
+				end
 			end
+		end
+		-- Fire AncestryChanged on self
+		local selfSignals = signals[self]
+		if selfSignals and selfSignals.AncestryChanged then
+			fireSignal(selfSignals.AncestryChanged, self, value)
 		end
 	else
 		rawset(self, key, value)
@@ -84,25 +208,133 @@ function Instance.new(className: string, name: string): Instance
 	local inst = setmetatable({
 		ClassName = className,
 		Name = name,
+		Archivable = true,
 		_children = {} :: { Instance },
 		_source = nil :: string?,
 		_cached = nil :: any,
 		_env = nil,
+		_destroyed = nil,
+		_tags = nil,
+		_attributes = nil,
 	}, Instance) :: any
 	parents[inst] = nil
 	return inst
 end
 
+-- Signals stored externally so __index doesn't interfere
+local signals: { [Instance]: { [string]: RBXScriptSignal } } = {}
+
+-- Lazily get or create a signal on an instance
+local function getOrCreateSignal(inst: Instance, field: string): RBXScriptSignal
+	local instSignals = signals[inst]
+	if not instSignals then
+		instSignals = {}
+		signals[inst] = instSignals
+	end
+	local sig = instSignals[field]
+	if not sig then
+		sig = createSignal()
+		instSignals[field] = sig
+	end
+	return sig
+end
+
 function Instance:AddChild(child: Instance)
 	table.insert(self._children, child)
 	parents[child] = self
+	-- Fire ChildAdded on self
+	local selfSignals = signals[self]
+	if selfSignals and selfSignals.ChildAdded then
+		fireSignal(selfSignals.ChildAdded, child)
+	end
+	-- Fire AncestryChanged on child
+	local childSignals = signals[child]
+	if childSignals and childSignals.AncestryChanged then
+		fireSignal(childSignals.AncestryChanged, child, self)
+	end
+	-- Fire DescendantAdded on self and all ancestors
+	local ancestor: Instance? = self
+	while ancestor do
+		local ancestorSignals = signals[ancestor]
+		if ancestorSignals and ancestorSignals.DescendantAdded then
+			fireSignal(ancestorSignals.DescendantAdded, child)
+		end
+		ancestor = parents[ancestor]
+	end
 end
 
-function Instance:FindFirstChild(name: string): Instance?
+function Instance:FindFirstChild(name: string, recursive: boolean?): Instance?
 	for _, child in self._children do
 		if child.Name == name then
 			return child
 		end
+	end
+	if recursive then
+		for _, child in self._children do
+			local found = child:FindFirstChild(name, true)
+			if found then
+				return found
+			end
+		end
+	end
+	return nil
+end
+
+function Instance:FindFirstChildOfClass(className: string): Instance?
+	for _, child in self._children do
+		if child.ClassName == className then
+			return child
+		end
+	end
+	return nil
+end
+
+function Instance:FindFirstChildWhichIsA(className: string, recursive: boolean?): Instance?
+	for _, child in self._children do
+		if child:IsA(className) then
+			return child
+		end
+	end
+	if recursive then
+		for _, child in self._children do
+			local found = child:FindFirstChildWhichIsA(className, true)
+			if found then
+				return found
+			end
+		end
+	end
+	return nil
+end
+
+function Instance:FindFirstAncestor(name: string): Instance?
+	local obj = parents[self]
+	while obj do
+		if obj.Name == name then
+			return obj
+		end
+		obj = parents[obj]
+	end
+	return nil
+end
+
+function Instance:FindFirstAncestorOfClass(className: string): Instance?
+	local obj = parents[self]
+	while obj do
+		if obj.ClassName == className then
+			return obj
+		end
+		obj = parents[obj]
+	end
+	return nil
+end
+
+function Instance:FindFirstAncestorWhichIsA(className: string): Instance?
+	local obj = parents[self]
+	while obj do
+		if obj:IsA(className) then
+			return obj
+		end
+		obj = parents[obj]
 	end
 	return nil
 end
@@ -134,12 +366,185 @@ function Instance:GetChildren(): { Instance }
 	return self._children
 end
 
+function Instance:GetDescendants(): { Instance }
+	local result: { Instance } = {}
+	local function collect(parent: Instance)
+		for _, child in parent._children do
+			table.insert(result, child)
+			collect(child)
+		end
+	end
+	collect(self)
+	return result
+end
+
+function Instance:ClearAllChildren()
+	for i = #self._children, 1, -1 do
+		local child = self._children[i]
+		child:Destroy()
+	end
+end
+
+function Instance:Clone(): Instance?
+	if not self.Archivable then
+		return nil
+	end
+	local copy = Instance.new(self.ClassName, self.Name)
+	copy.Archivable = self.Archivable
+	-- Copy tags
+	if self._tags then
+		copy._tags = table.clone(self._tags)
+	end
+	-- Copy attributes
+	if self._attributes then
+		copy._attributes = table.clone(self._attributes)
+	end
+	-- Clone children recursively
+	for _, child in self._children do
+		local childClone = child:Clone()
+		if childClone then
+			copy:AddChild(childClone)
+		end
+	end
+	return copy
+end
+
+function Instance:Destroy()
+	if self._destroyed then
+		return
+	end
+	self._destroyed = true
+	-- Fire Destroying signal
+	local selfSignals = signals[self]
+	if selfSignals and selfSignals.Destroying then
+		fireSignal(selfSignals.Destroying)
+	end
+	-- Destroy children first
+	for _, child in self._children do
+		child:Destroy()
+	end
+	-- Disconnect all signals
+	if selfSignals then
+		for _, sig in selfSignals do
+			disconnectAllSignals(sig)
+		end
+		signals[self] = nil
+	end
+	-- Remove from parent
+	local parent = parents[self]
+	if parent and parent._children then
+		local children = parent._children
+		for i = #children, 1, -1 do
+			if children[i] == self then
+				table.remove(children, i)
+				break
+			end
+		end
+	end
+	parents[self] = nil
+end
+
+function Instance:IsAncestorOf(descendant: Instance): boolean
+	local obj = parents[descendant]
+	while obj do
+		if obj == self then
+			return true
+		end
+		obj = parents[obj]
+	end
+	return false
+end
+
+function Instance:IsDescendantOf(ancestor: Instance): boolean
+	return ancestor:IsAncestorOf(self)
+end
+
+-- Tags
+function Instance:AddTag(tag: string)
+	if not self._tags then
+		self._tags = {}
+	end
+	for _, t in self._tags do
+		if t == tag then
+			return
+		end
+	end
+	table.insert(self._tags, tag)
+end
+
+function Instance:RemoveTag(tag: string)
+	if not self._tags then
+		return
+	end
+	for i, t in self._tags do
+		if t == tag then
+			table.remove(self._tags, i)
+			return
+		end
+	end
+end
+
+function Instance:HasTag(tag: string): boolean
+	if not self._tags then
+		return false
+	end
+	for _, t in self._tags do
+		if t == tag then
+			return true
+		end
+	end
+	return false
+end
+
+function Instance:GetTags(): { string }
+	if not self._tags then
+		return {}
+	end
+	return table.clone(self._tags)
+end
+
+-- Attributes
+function Instance:GetAttribute(attribute: string): any
+	if not self._attributes then
+		return nil
+	end
+	return self._attributes[attribute]
+end
+
+function Instance:SetAttribute(attribute: string, value: any)
+	if not self._attributes then
+		self._attributes = {}
+	end
+	self._attributes[attribute] = value
+end
+
+function Instance:GetAttributes(): { [string]: any }
+	if not self._attributes then
+		return {}
+	end
+	local result = {}
+	for k, v in self._attributes do
+		result[k] = v
+	end
+	return result
+end
+
 function Instance:RemoveChild(child: Instance)
 	local children = self._children
 	for i = #children, 1, -1 do
 		if children[i] == child then
 			table.remove(children, i)
 			parents[child] = nil
+			-- Fire ChildRemoved
+			local selfSignals = signals[self]
+			if selfSignals and selfSignals.ChildRemoved then
+				fireSignal(selfSignals.ChildRemoved, child)
+			end
+			-- Fire AncestryChanged on child
+			local childSignals = signals[child]
+			if childSignals and childSignals.AncestryChanged then
+				fireSignal(childSignals.AncestryChanged, child, nil)
+			end
 			return
 		end
 	end
@@ -321,6 +726,13 @@ return {
 		for k in moduleCache do
 			moduleCache[k] = nil
 		end
+		-- Clear all signal connections
+		for _, instSignals in signals do
+			for _, sig in instSignals do
+				disconnectAllSignals(sig)
+			end
+		end
+		table.clear(signals)
 		-- Clear ModuleScript keys and mock overrides from sharedG
 		for k in sharedG do
 			if type(k) ~= "string" then

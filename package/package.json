@@ -1,43 +1,43 @@
 {
-  "name": "@rbxts/package",
-  "version": "1.0.0",
-  "description": "",
-  "main": "out/init.lua",
-  "scripts": {
-    "build": "rbxtsc",
-    "watch": "rbxtsc -w",
-    "prepublishOnly": "npm run build"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
-  "types": "out/index.d.ts",
-  "files": [
-    "out",
-    "!**/*.tsbuildinfo"
-  ],
-  "publishConfig": {
-    "access": "public"
-  },
-  "devDependencies": {
-    "@rbxts/compiler-types": "^3.0.0-types.0",
-    "@rbxts/types": "^1.0.924",
-    "@typescript-eslint/eslint-plugin": "^8.60.0",
-    "@typescript-eslint/parser": "^8.60.0",
-    "eslint": "^9.39.4",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.6",
-    "eslint-plugin-roblox-ts": "^1.4.0",
-    "prettier": "^3.8.3",
-    "roblox-ts": "^3.0.0",
-    "typescript": "^5.9.3"
-  },
-  "dependencies": {
-    "@rbxts/api-dump-fetcher": "^1.0.2",
-    "@rbxts/charm": "^0.10.0",
-    "@rbxts/services": "^1.6.0",
-    "@rbxts/state-management": "^0.3.8",
-    "@rbxts/tester": "file:../rbxts-tester-pkg"
-  }
+	"name": "@rbxts/package",
+	"version": "1.0.0",
+	"description": "",
+	"main": "out/init.lua",
+	"scripts": {
+		"build": "rbxtsc",
+		"watch": "rbxtsc -w",
+		"prepublishOnly": "npm run build"
+	},
+	"keywords": [],
+	"author": "",
+	"license": "ISC",
+	"type": "commonjs",
+	"types": "out/index.d.ts",
+	"files": [
+		"out",
+		"!**/*.tsbuildinfo"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"devDependencies": {
+		"@rbxts/compiler-types": "^3.0.0-types.0",
+		"@rbxts/types": "^1.0.924",
+		"@typescript-eslint/eslint-plugin": "^8.60.0",
+		"@typescript-eslint/parser": "^8.60.0",
+		"eslint": "^9.39.4",
+		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-prettier": "^5.5.6",
+		"eslint-plugin-roblox-ts": "^1.4.0",
+		"prettier": "^3.8.3",
+		"roblox-ts": "^3.0.0",
+		"typescript": "^5.9.3"
+	},
+	"dependencies": {
+		"@rbxts/api-dump-fetcher": "^1.0.2",
+		"@rbxts/charm": "^0.10.0",
+		"@rbxts/services": "^1.6.0",
+		"@rbxts/state-management": "^0.3.8",
+		"@rbxts/tester": "file:../rbxts-tester-pkg"
+	}
 }

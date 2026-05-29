@@ -28,6 +28,7 @@ rbxts-tester ../other-package
 ```
 
 The project directory must contain:
+
 - `tsconfig.json` with `compilerOptions.outDir` set
 - Compiled `.test.luau` files in the `outDir`
 

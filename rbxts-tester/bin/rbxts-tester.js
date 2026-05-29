@@ -8,22 +8,22 @@ const fs = require("fs");
 
 // ── Platform / arch detection ────────────────────────────────────────────────
 
-const platform = process.platform;   // "win32" | "darwin" | "linux"
-const arch = process.arch;           // "x64" | "arm64"
+const platform = process.platform; // "win32" | "darwin" | "linux"
+const arch = process.arch; // "x64" | "arm64"
 
 const platformMap = {
-  win32:  "windows",
+  win32: "windows",
   darwin: "macos",
-  linux:  "linux",
+  linux: "linux",
 };
 
 const archMap = {
-  x64:  "x86_64",
+  x64: "x86_64",
   arm64: "aarch64",
 };
 
 const plat = platformMap[platform];
-const cpu  = archMap[arch];
+const cpu = archMap[arch];
 
 if (!plat || !cpu) {
   console.error(`rbxts-tester: unsupported platform ${platform}-${arch}`);

@@ -136,7 +136,9 @@ export function expect<T>(value: T) {
 				}
 			},
 			toBeFalsy() {
-				if (!(value !== 0 && value === (value as unknown as number) && value !== ("" as unknown as T) && value)) {
+				if (
+					!(value !== 0 && value === (value as unknown as number) && value !== ("" as unknown as T) && value)
+				) {
 					error(`Expected truthy but got ${tostring(value)}`, 2);
 				}
 			},
