@@ -1,0 +1,50 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Lune: Run active script",
+      "type": "shell",
+      "command": "lune",
+      "args": ["run", "runner.luau", "${relativeFile}"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Lune: Run hello.luau",
+      "type": "shell",
+      "command": "lune",
+      "args": ["run", "runner.luau", "scripts/hello.luau"],
+      "group": "build",
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Lune: Run data_processing.luau",
+      "type": "shell",
+      "command": "lune",
+      "args": ["run", "runner.luau", "scripts/data_processing.luau"],
+      "group": "build",
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

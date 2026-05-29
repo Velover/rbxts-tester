@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "AI Search": {
+      "type": "stdio",
+      "command": "E:/Tools/mcp-server.exe",
+      "args": []
+    }
+  }
+}
