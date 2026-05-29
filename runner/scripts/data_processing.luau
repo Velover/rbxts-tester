@@ -3,8 +3,8 @@
 -- Example: process some data, write results to a file.
 -- Shows how a typical one-shot test/utility script would look.
 
-local fs = require("@lute/fs")
-local json = require("@std/json")
+local fs = require("@lune/fs")
+local serde = require("@lune/serde")
 
 -- ── Initial setup print ────────────────────────────────────────────────────
 print("Script:", script.Name, "| Parent:", script.Parent and script.Parent.Name or "(none)")
@@ -52,15 +52,13 @@ local result = {
 	expensive = expensive,
 }
 
-local jsonStr = json.serialize(result)
+local json = serde.encode("json", result)
 
 local outDir = "output"
-if not fs.exists(outDir) then
-	fs.mkdir(outDir)
+if not fs.isDir(outDir) then
+	fs.writeDir(outDir)
 end
-local f = fs.open(outDir .. "/data_result.json", "w")
-fs.write(f, jsonStr)
-fs.close(f)
+fs.writeFile(outDir .. "/data_result.json", json)
 print("Wrote results to", outDir .. "/data_result.json")
 
 warn("Remember to clear the output/ folder between test runs if needed.")

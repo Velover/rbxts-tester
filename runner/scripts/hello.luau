@@ -3,7 +3,7 @@
 -- Smoke test for all runner globals:
 --   game, script, _G, print, warn, require,
 --   HttpService (JSONEncode/JSONDecode), RunService,
---   tick, task, DateTime
+--   tick, task, DateTime, Lune
 
 -- ── script / game ─────────────────────────────────────────────────────────
 print("Hello from script:", script.Name)
@@ -21,7 +21,7 @@ print("Players:", Players.Name)
 print("game.Workspace:", game.Workspace.Name)
 
 -- ── HttpService: JSONEncode / JSONDecode ───────────────────────────────────
-local encoded = HttpService:JSONEncode({ name = "Lute", version = "1.0", cool = true })
+local encoded = HttpService:JSONEncode({ name = "Lune", version = "0.10", cool = true })
 print("JSONEncode:", encoded)
 
 local decoded = HttpService:JSONDecode(encoded)
@@ -56,6 +56,11 @@ print("DateTime.now() iso:", now:toIsoDate())
 -- ── shared _G ─────────────────────────────────────────────────────────────
 _G.counter = (_G.counter or 0) + 1
 print("_G.counter:", _G.counter)
+
+-- ── Lune escape hatch ─────────────────────────────────────────────────────
+-- For test scripts that intentionally need Lune internals (e.g. file assertions)
+local result = Lune.serde.encode("json", { hello = "world" })
+print("Lune.serde.encode:", result)
 
 -- ── warn ───────────────────────────────────────────────────────────────────
 warn("All globals verified — nothing is broken!")
