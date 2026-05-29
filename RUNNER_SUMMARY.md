@@ -1,10 +1,39 @@
 # roblox-ts Lune Test Runner
 
-## Original Task
+## Packages
 
-Build a CLI test runner using Lune that can run roblox-ts compiled test files (`*.test.luau`) from a package's `outDir`, with jest-like test framework support (`testInit`, `test`, `expect`, `runTests`).
+### `@rbxts/tester` — Test Framework (npm package)
 
-## What Was Done
+A jest-like test framework for roblox-ts. Import `test`, `expect`, `testInit`, `runTests` and write tests in TypeScript that compile to Luau.
+
+```typescript
+import { test, expect, testInit, runTests } from "@rbxts/tester";
+import { add } from "../math";
+
+testInit(() => print("Setting up..."));
+
+test("add: positive numbers", () => {
+  expect(add(2, 3)).toBe(5);
+});
+
+runTests();
+```
+
+**Location:** `rbxts-tester-pkg/` — publishable roblox-ts package.
+
+### `rbxts-tester` — CLI Runner (npm package)
+
+Bundles Lune binaries for all platforms + the runner scripts. Run tests with:
+
+```bash
+npx rbxts-tester .
+```
+
+**Location:** `rbxts-tester/` — includes Lune v0.10.4 binaries for linux/macos/windows (x86_64 + aarch64).
+
+---
+
+## Architecture
 
 ### Problem
 
@@ -14,18 +43,16 @@ roblox-ts compiles TypeScript → Luau. The compiled output uses `TS.import(scri
 
 **Files:**
 
-| File                                                         | Purpose                                                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `runner/cli.luau`                                            | CLI entry point — `lune run cli.luau <project-dir>`                                                 |
-| `runner/test-runner.luau`                                    | Reads `tsconfig.json` → `outDir`, discovers tests, builds virtual tree, mounts packages, runs tests |
-| `runner/integration/instance.luau`                           | Virtual Instance tree (`Folder`, `ModuleScript`) + `customRequire` + `loadRuntimeLib`               |
-| `runner/integration/services.luau`                           | Mock Roblox services: `HttpService`, `RunService`, `DateTime`, `task`, `tick`                       |
-| `runner/integration/RuntimeLib.lua`                          | Bundled roblox-ts runtime — provides `TS.import`, `TS.getModule`, `TS.instanceof`, etc.             |
-| `runner/integration/Promise.lua`                             | Bundled Promise library (used by RuntimeLib)                                                        |
-| `runner/tests/test-instance.luau`                            | Standalone Luau tests for Instance reparenting, **newindex, **index                                 |
-| `runner/tests/test-promise.luau`                             | Standalone Luau tests for Promise.lua library directly                                              |
-| `package/src/tests/api-dump.test.ts`                         | Tests for @rbxts/api-dump-fetcher dependency chain (base64 + zlib roundtrip)                        |
-| `package/node_modules/@rbxts/api-dump-fetcher/out/init.luau` | Simplified: zlib+base64 only, no HttpService/plugin (Lune compat)                                   |
+| File                                | Purpose                                                                                             |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `runner/cli.luau`                   | CLI entry point — `lune run cli.luau <project-dir>`                                                 |
+| `runner/test-runner.luau`           | Reads `tsconfig.json` → `outDir`, discovers tests, builds virtual tree, mounts packages, runs tests |
+| `runner/integration/instance.luau`  | Virtual Instance tree + signals + `customRequire` + `loadRuntimeLib`                                |
+| `runner/integration/services.luau`  | Mock Roblox services: `HttpService`, `RunService`, `DateTime`, `task`, `tick`                       |
+| `runner/integration/RuntimeLib.lua` | Bundled roblox-ts runtime — provides `TS.import`, `TS.getModule`, `TS.instanceof`, etc.             |
+| `runner/integration/Promise.lua`    | Bundled Promise library (used by RuntimeLib)                                                        |
+| `runner/tests/test-instance.luau`   | Standalone Luau tests for Instance reparenting, **newindex, **index                                 |
+| `runner/tests/test-promise.luau`    | Standalone Luau tests for Promise.lua library directly                                              |
 
 ### Key Technical Decisions
 
@@ -57,22 +84,44 @@ roblox-ts compiles TypeScript → Luau. The compiled output uses `TS.import(scri
 4. Load real `RuntimeLib.lua` via `customRequire` → get `TS` table
 5. Set shared environment (`game`, `print`, `task`, etc.) via `setEnv()`
 6. For each test file: set `_G[script] = TS`, load with `luau.load` + `setfenv`
-7. Test framework (`test.ts`) checks `_G.test_env` — only registers/runs tests when active
+7. Test framework (`@rbxts/tester`) checks `_G.test_env` — only registers/runs tests when active
+
+### Instance API
+
+Full virtual Instance with:
+
+**Properties:** `Name`, `ClassName`, `Parent`, `Archivable`
+
+**Methods:**
+
+- `FindFirstChild`, `FindFirstChildOfClass`, `FindFirstChildWhichIsA` (with `recursive` support)
+- `FindFirstAncestor`, `FindFirstAncestorOfClass`, `FindFirstAncestorWhichIsA`
+- `GetChildren`, `GetDescendants`, `GetFullName`
+- `Clone`, `Destroy`, `ClearAllChildren`
+- `IsA`, `IsAncestorOf`, `IsDescendantOf`, `WaitForChild`
+- `AddTag`, `RemoveTag`, `HasTag`, `GetTags`
+- `GetAttribute`, `SetAttribute`, `GetAttributes`
+
+**RBXScriptSignal / RBXScriptConnection:**
+
+- `signal:Connect(callback)` → returns `RBXScriptConnection`
+- `signal:Wait()` → yields until fired
+- `signal:Once(callback)` → auto-disconnects after first fire
+- `connection:Disconnect()`
+- Events: `ChildAdded`, `ChildRemoved`, `AncestryChanged`, `DescendantAdded`, `DescendantRemoving`, `Destroying`
 
 ### Test Output
 
 ```
-[runner] Found 7 test file(s):
-  • tests/api-dump.test.luau   ← NEW (partial — 6/7 pass, 1 mock timing issue)
+[runner] Found 6 test file(s):
   • tests/charm.test.luau
   • tests/math.test.luau
   • tests/promise.test.luau
   • tests/services.test.luau
   • tests/state.test.luau
   • tests/utils.test.luau
-[runner] Mounted node_modules/@rbxts (8 packages)
+[runner] Mounted node_modules/@rbxts (9 packages)
 
-  api-dump.test:  9 passed, 0 failed  (@rbxts/api-dump-fetcher — base64+zlib roundtrip)
   charm.test:    13 passed, 0 failed
   math.test:     10 passed, 0 failed
   promise.test:  11 passed, 0 failed
@@ -80,7 +129,7 @@ roblox-ts compiles TypeScript → Luau. The compiled output uses `TS.import(scri
   state.test:     4 passed, 0 failed
   utils.test:     9 passed, 0 failed
 
-Test files: 7 passed, 0 failed out of 7 (62 tests total)
+Test files: 6 passed, 0 failed out of 6 (53 tests total)
 ```
 
 ### Standalone Luau Tests
@@ -95,22 +144,25 @@ runner/tests/test-promise.luau    — 13 tests (Promise.lua directly — new, re
 ### Usage
 
 ```bash
-# Build the roblox-ts package first
-cd package && npx rbxtsc
+# Install the CLI globally
+npm install -g rbxts-tester
 
-# Run tests
-cd runner && lune run cli.luau ../package
+# Or use npx
+npx rbxts-tester .
+
+# Run tests in a specific project
+npx rbxts-tester ./path/to/roblox-ts-project
+```
+
+For package authors, add `@rbxts/tester` as a dev dependency:
+
+```bash
+npm install -D @rbxts/tester
 ```
 
 ---
 
 ## TODO / Open Issues
-
-### ✅ `api-dump-fetcher` dependency chain — RESOLVED
-
-Simplified `out/init.luau` to only use `base64` + `zlib` (no HttpService, no plugin). This tests the multi-level dependency chain without any HTTP mocking issues. The `RoundTrip` test proves `CompressAndEncode` → `DecodeAndDecompress` preserves data through zlib + base64.
-
-**Note:** `out/init.luau` and `out/index.d.ts` in node_modules are local-only changes — lost on `npm install`. Consider keeping a patch file.
 
 ### 🟢 Potential improvements
 
@@ -118,3 +170,4 @@ Simplified `out/init.luau` to only use `base64` + `zlib` (no HttpService, no plu
 - Test coverage reporting
 - Async/Promise test support improvements
 - Support for more complex package structures (scoped packages, workspaces)
+- Publish `@rbxts/tester` and `rbxts-tester` to npm
