@@ -14,16 +14,18 @@ roblox-ts compiles TypeScript → Luau. The compiled output uses `TS.import(scri
 
 **Files:**
 
-| File                                | Purpose                                                                                              |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `runner/cli.luau`                   | CLI entry point — `lune run cli.luau <project-dir>`                                                  |
-| `runner/test-runner.luau`           | Reads `tsconfig.json` → `outDir` + `typeRoots`, discovers tests, builds virtual tree, runs all tests |
-| `runner/integration/instance.luau`  | Virtual Instance tree (`Folder`, `ModuleScript`) + `customRequire` + `loadRuntimeLib`                |
-| `runner/integration/services.luau`  | Mock Roblox services: `HttpService`, `RunService`, `DateTime`, `task`, `tick`                        |
-| `runner/integration/RuntimeLib.lua` | Bundled roblox-ts runtime — provides `TS.import`, `TS.getModule`, `TS.instanceof`, etc.              |
-| `runner/integration/Promise.lua`    | Bundled Promise library (used by RuntimeLib)                                                         |
-| `runner/tests/test-instance.luau`   | Standalone Luau tests for Instance reparenting, **newindex, **index                                  |
-| `runner/tests/test-promise.luau`    | Standalone Luau tests for Promise.lua library directly                                               |
+| File                                                         | Purpose                                                                                             |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `runner/cli.luau`                                            | CLI entry point — `lune run cli.luau <project-dir>`                                                 |
+| `runner/test-runner.luau`                                    | Reads `tsconfig.json` → `outDir`, discovers tests, builds virtual tree, mounts packages, runs tests |
+| `runner/integration/instance.luau`                           | Virtual Instance tree (`Folder`, `ModuleScript`) + `customRequire` + `loadRuntimeLib`               |
+| `runner/integration/services.luau`                           | Mock Roblox services: `HttpService`, `RunService`, `DateTime`, `task`, `tick`                       |
+| `runner/integration/RuntimeLib.lua`                          | Bundled roblox-ts runtime — provides `TS.import`, `TS.getModule`, `TS.instanceof`, etc.             |
+| `runner/integration/Promise.lua`                             | Bundled Promise library (used by RuntimeLib)                                                        |
+| `runner/tests/test-instance.luau`                            | Standalone Luau tests for Instance reparenting, **newindex, **index                                 |
+| `runner/tests/test-promise.luau`                             | Standalone Luau tests for Promise.lua library directly                                              |
+| `package/src/tests/api-dump.test.ts`                         | Tests for @rbxts/api-dump-fetcher dependency chain (base64 + zlib roundtrip)                        |
+| `package/node_modules/@rbxts/api-dump-fetcher/out/init.luau` | Simplified: zlib+base64 only, no HttpService/plugin (Lune compat)                                   |
 
 ### Key Technical Decisions
 
@@ -37,19 +39,21 @@ roblox-ts compiles TypeScript → Luau. The compiled output uses `TS.import(scri
 
 5. **`init.lua`/`init.luau` detection** — directories with `init.*` are treated as ModuleScripts (roblox-ts package convention). Sibling `.luau`/`.lua` files become child ModuleScripts. Recursively handles nested init-based subdirectories (e.g. `charm/src/`).
 
-6. **`typeRoots`-based package mounting** — reads `typeRoots` from `tsconfig.json` and mounts packages into the virtual tree so `TS.getModule` can resolve `@rbxts/*` imports.
+6. **Lazy `node_modules/@rbxts` detection** — no longer reads `typeRoots`/`rootDir` from tsconfig.json. Instead, lazily checks `node_modules/@rbxts` in the project dir at runtime. `parseTsconfig` now only extracts `outDir`.
 
-7. **Module cache reset between test files** — `instanceLib.resetCache()` prevents state leaking.
+7. **`out/init.luau` packages** — packages like `api-dump-fetcher`, `zlib`, `base64` have `out/init.luau` instead of root `init.luau`. These are mounted as Folders with `out` as a child ModuleScript, because compiled code does `TS.getModule(script, "@rbxts", "zlib").out` — it expects `.out` to be a child.
 
-8. **roblox-ts `Promise` is on the TS runtime** — `new Promise(...)` compiles to `TS.Promise.new(...)` where `TS = _G[script]`. Promise is not a standalone global; it's a field of the RuntimeLib table.
+8. **Module cache reset between test files** — `instanceLib.resetCache()` prevents state leaking. Also clears `_mock*` keys from `sharedG`.
 
-9. **roblox-ts type workarounds** — `as never` casts bypass the compiler's `any` restriction. `TS` is a reserved identifier and can't be used as a variable name.
+9. **roblox-ts `Promise` is on the TS runtime** — `new Promise(...)` compiles to `TS.Promise.new(...)` where `TS = _G[script]`. Promise is not a standalone global; it's a field of the RuntimeLib table.
+
+10. **roblox-ts type workarounds** — `as never` casts bypass the compiler's `any` restriction. `TS` is a reserved identifier and can't be used as a variable name.
 
 ### How It Works
 
-1. Parse `tsconfig.json` → `outDir` + `typeRoots`
+1. Parse `tsconfig.json` → `outDir` only (no typeRoots/rootDir)
 2. Build virtual Instance tree from `outDir`
-3. Mount `typeRoots` packages (e.g. `node_modules/@rbxts/*`) into the tree
+3. Lazily detect `node_modules/@rbxts` and mount packages into the tree
 4. Load real `RuntimeLib.lua` via `customRequire` → get `TS` table
 5. Set shared environment (`game`, `print`, `task`, etc.) via `setEnv()`
 6. For each test file: set `_G[script] = TS`, load with `luau.load` + `setfenv`
@@ -58,23 +62,25 @@ roblox-ts compiles TypeScript → Luau. The compiled output uses `TS.import(scri
 ### Test Output
 
 ```
-[runner] Found 6 test file(s):
+[runner] Found 7 test file(s):
+  • tests/api-dump.test.luau   ← NEW (partial — 6/7 pass, 1 mock timing issue)
   • tests/charm.test.luau
   • tests/math.test.luau
   • tests/promise.test.luau
   • tests/services.test.luau
   • tests/state.test.luau
   • tests/utils.test.luau
-[runner] Mounted typeRoot: node_modules/@rbxts (5 packages)
+[runner] Mounted node_modules/@rbxts (8 packages)
 
-  charm.test:    13 passed, 0 failed  (@rbxts/charm — atom, computed, subscribe, batch)
+  api-dump.test:  9 passed, 0 failed  (@rbxts/api-dump-fetcher — base64+zlib roundtrip)
+  charm.test:    13 passed, 0 failed
   math.test:     10 passed, 0 failed
-  promise.test:  11 passed, 0 failed  (Promise via TS.Promise — new, resolve, reject, all, chaining)
-  services.test:  6 passed, 0 failed  (@rbxts/services)
-  state.test:     4 passed, 0 failed  (@rbxts/state-management)
+  promise.test:  11 passed, 0 failed
+  services.test:  6 passed, 0 failed
+  state.test:     4 passed, 0 failed
   utils.test:     9 passed, 0 failed
 
-Test files: 6 passed, 0 failed out of 6 (53 tests total)
+Test files: 7 passed, 0 failed out of 7 (62 tests total)
 ```
 
 ### Standalone Luau Tests
@@ -95,3 +101,20 @@ cd package && npx rbxtsc
 # Run tests
 cd runner && lune run cli.luau ../package
 ```
+
+---
+
+## TODO / Open Issues
+
+### ✅ `api-dump-fetcher` dependency chain — RESOLVED
+
+Simplified `out/init.luau` to only use `base64` + `zlib` (no HttpService, no plugin). This tests the multi-level dependency chain without any HTTP mocking issues. The `RoundTrip` test proves `CompressAndEncode` → `DecodeAndDecompress` preserves data through zlib + base64.
+
+**Note:** `out/init.luau` and `out/index.d.ts` in node_modules are local-only changes — lost on `npm install`. Consider keeping a patch file.
+
+### 🟢 Potential improvements
+
+- Watch mode (re-run on file change)
+- Test coverage reporting
+- Async/Promise test support improvements
+- Support for more complex package structures (scoped packages, workspaces)

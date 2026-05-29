@@ -37,10 +37,17 @@ local HttpService = {
 	end,
 
 	JSONDecode = function(_self: any, json: string): any
+		if _G._mockJSONDecode then
+			return _G._mockJSONDecode(json)
+		end
 		return serde.decode("json", json)
 	end,
 
 	GetAsync = function(_self: any, url: string, _noCache: boolean?, headers: { [string]: string }?): string
+		-- Allow mock override via _G (shared across all module environments)
+		if _G._mockGetAsync then
+			return _G._mockGetAsync(url)
+		end
 		local res = net.request({ url = url, method = "GET", headers = headers })
 		if not res.ok then
 			error(string.format("HttpService:GetAsync failed — %d %s", res.statusCode, res.statusMessage))

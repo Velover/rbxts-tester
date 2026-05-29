@@ -84,7 +84,7 @@ end
 -- tsconfig.json parser
 -- ═══════════════════════════════════════════════════════════════════════════
 
-local function parseTsconfig(projectDir: string): { outDir: string?, typeRoots: { string }?, rootDir: string? }
+local function parseTsconfig(projectDir: string): { outDir: string? }
 	local tsconfigPath = projectDir .. "/tsconfig.json"
 	if not fs.isFile(tsconfigPath) then
 		error("tsconfig.json not found in: " .. projectDir)
@@ -101,8 +101,6 @@ local function parseTsconfig(projectDir: string): { outDir: string?, typeRoots: 
 	local co = parsed.compilerOptions or {}
 	return {
 		outDir = co.outDir,
-		typeRoots = co.typeRoots,
-		rootDir = co.rootDir,
 	}
 end
 
@@ -130,6 +128,189 @@ local function findTestFiles(dir: string): { string }
 	scan(dir)
 	table.sort(results)
 	return results
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Packages directory mounter (lazy node_modules/@rbxts detection)
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function mountDir(dirPath: string, name: string): Instance
+	local root = Instance.new("Folder", name)
+	local entries = fs.readDir(dirPath)
+	table.sort(entries)
+	for _, entry in entries do
+		local fullPath = dirPath .. "/" .. entry
+		if fs.isDir(fullPath) then
+			local dirName = entry:gsub("/$", "")
+			-- Check for init.lua/init.luau — if present, directory IS a ModuleScript
+			local initFile: string? = nil
+			if fs.isFile(fullPath .. "/init.luau") then
+				initFile = fullPath .. "/init.luau"
+			elseif fs.isFile(fullPath .. "/init.lua") then
+				initFile = fullPath .. "/init.lua"
+			end
+			if initFile then
+				local mod = Instance.new("ModuleScript", dirName)
+				mod._source = initFile
+				-- Mount sibling files and subdirs as children
+				for _, childEntry in fs.readDir(fullPath) do
+					if childEntry:match("%.luau?$") then
+						local childName = childEntry:gsub("%.luau?$", "")
+						if childName ~= "init" then
+							local childMod = Instance.new("ModuleScript", childName)
+							childMod._source = fullPath .. "/" .. childEntry
+							mod:AddChild(childMod)
+						end
+					elseif fs.isDir(fullPath .. "/" .. childEntry) then
+						local childDirPath = fullPath .. "/" .. childEntry
+						local childInit: string? = nil
+						if fs.isFile(childDirPath .. "/init.luau") then
+							childInit = childDirPath .. "/init.luau"
+						elseif fs.isFile(childDirPath .. "/init.lua") then
+							childInit = childDirPath .. "/init.lua"
+						end
+						if childInit then
+							-- Subdirectory is also a ModuleScript
+							local childMod = Instance.new("ModuleScript", childEntry)
+							childMod._source = childInit
+							for _, grandchild in fs.readDir(childDirPath) do
+								if grandchild:match("%.luau?$") then
+									local gcName = grandchild:gsub("%.luau?$", "")
+									if gcName ~= "init" then
+										local gcMod = Instance.new("ModuleScript", gcName)
+										gcMod._source = childDirPath .. "/" .. grandchild
+										childMod:AddChild(gcMod)
+									end
+								elseif fs.isDir(childDirPath .. "/" .. grandchild) then
+									local gcTree = mountDir(childDirPath .. "/" .. grandchild, grandchild)
+									childMod:AddChild(gcTree)
+								end
+							end
+							mod:AddChild(childMod)
+						else
+							local childTree = mountDir(childDirPath, childEntry)
+							mod:AddChild(childTree)
+						end
+					end
+				end
+				root:AddChild(mod)
+			else
+				local child = mountDir(fullPath, dirName)
+				root:AddChild(child)
+			end
+		elseif entry:match("%.luau?$") then
+			local moduleName = entry:gsub("%.luau?$", "")
+			local mod = Instance.new("ModuleScript", moduleName)
+			mod._source = fullPath
+			root:AddChild(mod)
+		end
+	end
+	return root
+end
+
+local function mountPackagesDir(parent: Instance, packagesPath: string): number
+	local count = 0
+	for _, pkgName in fs.readDir(packagesPath) do
+		local pkgPath = packagesPath .. "/" .. pkgName
+		if not fs.isDir(pkgPath) then
+			continue
+		end
+		count += 1
+
+		-- Check for init.luau/init.lua at package root
+		local rootInit: string? = nil
+		if fs.isFile(pkgPath .. "/init.luau") then
+			rootInit = pkgPath .. "/init.luau"
+		elseif fs.isFile(pkgPath .. "/init.lua") then
+			rootInit = pkgPath .. "/init.lua"
+		end
+
+		if rootInit then
+			-- Package root IS a ModuleScript (e.g. charm, services)
+			local mod = Instance.new("ModuleScript", pkgName)
+			mod._source = rootInit
+			for _, childEntry in fs.readDir(pkgPath) do
+				if childEntry:match("%.luau?$") then
+					local childName = childEntry:gsub("%.luau?$", "")
+					if childName ~= "init" then
+						local childMod = Instance.new("ModuleScript", childName)
+						childMod._source = pkgPath .. "/" .. childEntry
+						mod:AddChild(childMod)
+					end
+				elseif fs.isDir(pkgPath .. "/" .. childEntry) then
+					-- Single pass: check for nested init.luau first, then fallback to Folder
+					local childDirPath = pkgPath .. "/" .. childEntry
+					local childInit: string? = nil
+					if fs.isFile(childDirPath .. "/init.luau") then
+						childInit = childDirPath .. "/init.luau"
+					elseif fs.isFile(childDirPath .. "/init.lua") then
+						childInit = childDirPath .. "/init.lua"
+					end
+					if childInit then
+						local childMod = Instance.new("ModuleScript", childEntry)
+						childMod._source = childInit
+						for _, grandchild in fs.readDir(childDirPath) do
+							if grandchild:match("%.luau?$") then
+								local gcName = grandchild:gsub("%.luau?$", "")
+								if gcName ~= "init" then
+									local gcMod = Instance.new("ModuleScript", gcName)
+									gcMod._source = childDirPath .. "/" .. grandchild
+									childMod:AddChild(gcMod)
+								end
+							elseif fs.isDir(childDirPath .. "/" .. grandchild) then
+								local gcTree = mountDir(childDirPath .. "/" .. grandchild, grandchild)
+								childMod:AddChild(gcTree)
+							end
+						end
+						mod:AddChild(childMod)
+					else
+						local childTree = mountDir(childDirPath, childEntry)
+						mod:AddChild(childTree)
+					end
+				end
+			end
+			parent:AddChild(mod)
+		elseif
+			fs.isDir(pkgPath .. "/out")
+			and (fs.isFile(pkgPath .. "/out/init.luau") or fs.isFile(pkgPath .. "/out/init.lua"))
+		then
+			-- Package has out/init.luau (compiled output, e.g. api-dump-fetcher, zlib, base64)
+			-- Compiled code does: TS.getModule(script, "@rbxts", "zlib").out
+			-- So the package must be a Folder with "out" as a child ModuleScript
+			local pkgFolder = Instance.new("Folder", pkgName)
+			local outPath = pkgPath .. "/out"
+			local outInit: string? = nil
+			if fs.isFile(outPath .. "/init.luau") then
+				outInit = outPath .. "/init.luau"
+			elseif fs.isFile(outPath .. "/init.lua") then
+				outInit = outPath .. "/init.lua"
+			end
+			if outInit then
+				local outMod = Instance.new("ModuleScript", "out")
+				outMod._source = outInit
+				for _, childEntry in fs.readDir(outPath) do
+					if childEntry:match("%.luau?$") then
+						local childName = childEntry:gsub("%.luau?$", "")
+						if childName ~= "init" then
+							local childMod = Instance.new("ModuleScript", childName)
+							childMod._source = outPath .. "/" .. childEntry
+							outMod:AddChild(childMod)
+						end
+					elseif fs.isDir(outPath .. "/" .. childEntry) then
+						local childTree = mountDir(outPath .. "/" .. childEntry, childEntry)
+						outMod:AddChild(childTree)
+					end
+				end
+				pkgFolder:AddChild(outMod)
+			end
+			parent:AddChild(pkgFolder)
+		else
+			-- Fallback: mount as Folder tree
+			local pkgTree = mountDir(pkgPath, pkgName)
+			parent:AddChild(pkgTree)
+		end
+	end
+	return count
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -251,106 +432,16 @@ local function runTests(projectDir: string): RunResult
 
 	local rootTree = buildTree(outDir, "out")
 
-	-- Mount typeRoots into the tree so TS.getModule can resolve packages
-	if config.typeRoots then
-		for _, typeRoot in config.typeRoots do
-			-- Resolve to absolute path
-			local typeRootPath = typeRoot
-			if not typeRoot:match("^%a:") then
-				typeRootPath = normalizePath(absProjectDir .. "/" .. typeRoot)
-			end
-
-			if not fs.isDir(typeRootPath) then
-				continue
-			end
-
-			-- Build folder hierarchy matching the typeRoot path segments
-			-- e.g., "node_modules/@rbxts" → creates node_modules/@rbxts/ chain under rootTree
-			local segments: { string } = {}
-			for seg in typeRoot:gmatch("[^/]+") do
-				table.insert(segments, seg)
-			end
-
-			local current: Instance = rootTree
-			for _, seg in segments do
-				local child = current:FindFirstChild(seg)
-				if not child then
-					child = Instance.new("Folder", seg)
-					current:AddChild(child)
-				end
-				current = child
-			end
-
-			-- Populate the typeRoot folder with packages from disk
-			for _, pkgName in fs.readDir(typeRootPath) do
-				local pkgPath = normalizePath(typeRootPath .. "/" .. pkgName)
-				if fs.isDir(pkgPath) then
-					-- Check for init.lua/init.luau — the directory IS a ModuleScript
-					local initFile: string? = nil
-					if fs.isFile(pkgPath .. "/init.luau") then
-						initFile = pkgPath .. "/init.luau"
-					elseif fs.isFile(pkgPath .. "/init.lua") then
-						initFile = pkgPath .. "/init.lua"
-					end
-
-					if initFile then
-						local mod = Instance.new("ModuleScript", pkgName)
-						mod._source = initFile
-						-- Also populate children from the directory (sub-modules)
-						for _, childEntry in fs.readDir(pkgPath) do
-							if childEntry:match("%.luau?$") then
-								local childName = childEntry:gsub("%.luau?$", "")
-								if childName ~= "init" then
-									local childMod = Instance.new("ModuleScript", childName)
-									childMod._source = pkgPath .. "/" .. childEntry
-									mod:AddChild(childMod)
-								end
-							elseif fs.isDir(pkgPath .. "/" .. childEntry) then
-								-- Recursive: check if subdirectory also has init.luau
-								local childDirPath = pkgPath .. "/" .. childEntry
-								local childInitFile: string? = nil
-								if fs.isFile(childDirPath .. "/init.luau") then
-									childInitFile = childDirPath .. "/init.luau"
-								elseif fs.isFile(childDirPath .. "/init.lua") then
-									childInitFile = childDirPath .. "/init.lua"
-								end
-
-								if childInitFile then
-									-- Subdirectory is a ModuleScript (e.g. charm/src/)
-									local childMod = Instance.new("ModuleScript", childEntry)
-									childMod._source = childInitFile
-									-- Populate its children too
-									for _, grandchild in fs.readDir(childDirPath) do
-										if grandchild:match("%.luau?$") then
-											local gcName = grandchild:gsub("%.luau?$", "")
-											if gcName ~= "init" then
-												local gcMod = Instance.new("ModuleScript", gcName)
-												gcMod._source = childDirPath .. "/" .. grandchild
-												childMod:AddChild(gcMod)
-											end
-										elseif fs.isDir(childDirPath .. "/" .. grandchild) then
-											local gcTree = buildTree(childDirPath .. "/" .. grandchild, grandchild)
-											childMod:AddChild(gcTree)
-										end
-									end
-									mod:AddChild(childMod)
-								else
-									local childTree = buildTree(childDirPath, childEntry)
-									mod:AddChild(childTree)
-								end
-							end
-						end
-						current:AddChild(mod)
-					else
-						local pkgTree = buildTree(pkgPath, pkgName)
-						current:AddChild(pkgTree)
-					end
-				end
-			end
-
-			stdio.write(stdio.color("green") .. "[runner] " .. stdio.color("reset"))
-			print("Mounted typeRoot: " .. typeRoot .. " (" .. #fs.readDir(typeRootPath) .. " packages)")
-		end
+	-- Lazy detection: mount node_modules/@rbxts packages into the tree
+	local packagesPath = normalizePath(absProjectDir .. "/node_modules/@rbxts")
+	if fs.isDir(packagesPath) then
+		local nmFolder = Instance.new("Folder", "node_modules")
+		local rbxtsFolder = Instance.new("Folder", "@rbxts")
+		nmFolder:AddChild(rbxtsFolder)
+		rootTree:AddChild(nmFolder)
+		local pkgCount = mountPackagesDir(rbxtsFolder, packagesPath)
+		stdio.write(stdio.color("green") .. "[runner] " .. stdio.color("reset"))
+		print("Mounted node_modules/@rbxts (" .. pkgCount .. " packages)")
 	end
 
 	instanceLib.resetCache()

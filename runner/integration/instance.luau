@@ -321,9 +321,11 @@ return {
 		for k in moduleCache do
 			moduleCache[k] = nil
 		end
-		-- Clear ModuleScript keys from sharedG (they're table keys, not string keys)
+		-- Clear ModuleScript keys and mock overrides from sharedG
 		for k in sharedG do
 			if type(k) ~= "string" then
+				sharedG[k] = nil
+			elseif string.sub(k, 1, 6) == "_mock" then
 				sharedG[k] = nil
 			end
 		end
