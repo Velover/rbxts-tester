@@ -306,8 +306,38 @@ local function runTests(projectDir: string): RunResult
 									mod:AddChild(childMod)
 								end
 							elseif fs.isDir(pkgPath .. "/" .. childEntry) then
-								local childTree = buildTree(pkgPath .. "/" .. childEntry, childEntry)
-								mod:AddChild(childTree)
+								-- Recursive: check if subdirectory also has init.luau
+								local childDirPath = pkgPath .. "/" .. childEntry
+								local childInitFile: string? = nil
+								if fs.isFile(childDirPath .. "/init.luau") then
+									childInitFile = childDirPath .. "/init.luau"
+								elseif fs.isFile(childDirPath .. "/init.lua") then
+									childInitFile = childDirPath .. "/init.lua"
+								end
+
+								if childInitFile then
+									-- Subdirectory is a ModuleScript (e.g. charm/src/)
+									local childMod = Instance.new("ModuleScript", childEntry)
+									childMod._source = childInitFile
+									-- Populate its children too
+									for _, grandchild in fs.readDir(childDirPath) do
+										if grandchild:match("%.luau?$") then
+											local gcName = grandchild:gsub("%.luau?$", "")
+											if gcName ~= "init" then
+												local gcMod = Instance.new("ModuleScript", gcName)
+												gcMod._source = childDirPath .. "/" .. grandchild
+												childMod:AddChild(gcMod)
+											end
+										elseif fs.isDir(childDirPath .. "/" .. grandchild) then
+											local gcTree = buildTree(childDirPath .. "/" .. grandchild, grandchild)
+											childMod:AddChild(gcTree)
+										end
+									end
+									mod:AddChild(childMod)
+								else
+									local childTree = buildTree(childDirPath, childEntry)
+									mod:AddChild(childTree)
+								end
 							end
 						end
 						current:AddChild(mod)

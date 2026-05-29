@@ -23,12 +23,20 @@ export type Instance = {
 }
 
 local Instance = {}
+
+-- Parent stored outside raw table so __newindex always fires
+local parents: { [Instance]: Instance? } = {}
+
 -- __index: first check class methods, then fall back to FindFirstChild (Roblox behavior)
 Instance.__index = function(self: Instance, key: string): any
 	-- Check class methods first
 	local method = rawget(Instance, key)
 	if method ~= nil then
 		return method
+	end
+	-- Check Parent (stored externally)
+	if key == "Parent" then
+		return parents[self]
 	end
 	-- Fall back to child lookup (Roblox: instance.Name resolves children)
 	if type(key) == "string" then
@@ -37,21 +45,57 @@ Instance.__index = function(self: Instance, key: string): any
 	return nil
 end
 
+-- __newindex: handle Parent reparenting (move child from old parent to new parent)
+Instance.__newindex = function(self: Instance, key: string, value: any)
+	if key == "Parent" then
+		local oldParent = parents[self]
+		-- Remove from old parent's children
+		if oldParent and type(oldParent) == "table" and oldParent._children then
+			local children = oldParent._children
+			for i = #children, 1, -1 do
+				if children[i] == self then
+					table.remove(children, i)
+					break
+				end
+			end
+		end
+		-- Store in external table
+		parents[self] = value
+		-- Add to new parent's children (avoid duplicates)
+		if value and type(value) == "table" and value._children then
+			local children = value._children
+			local alreadyChild = false
+			for _, child in children do
+				if child == self then
+					alreadyChild = true
+					break
+				end
+			end
+			if not alreadyChild then
+				table.insert(children, self)
+			end
+		end
+	else
+		rawset(self, key, value)
+	end
+end
+
 function Instance.new(className: string, name: string): Instance
-	return setmetatable({
+	local inst = setmetatable({
 		ClassName = className,
 		Name = name,
-		Parent = nil :: Instance?,
 		_children = {} :: { Instance },
 		_source = nil :: string?,
 		_cached = nil :: any,
 		_env = nil,
 	}, Instance) :: any
+	parents[inst] = nil
+	return inst
 end
 
 function Instance:AddChild(child: Instance)
 	table.insert(self._children, child)
-	child.Parent = self
+	parents[child] = self
 end
 
 function Instance:FindFirstChild(name: string): Instance?
@@ -84,6 +128,21 @@ end
 
 function Instance:IsA(className: string): boolean
 	return self.ClassName == className
+end
+
+function Instance:GetChildren(): { Instance }
+	return self._children
+end
+
+function Instance:RemoveChild(child: Instance)
+	local children = self._children
+	for i = #children, 1, -1 do
+		if children[i] == child then
+			table.remove(children, i)
+			parents[child] = nil
+			return
+		end
+	end
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
