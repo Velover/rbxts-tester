@@ -23,7 +23,19 @@ export type Instance = {
 }
 
 local Instance = {}
-Instance.__index = Instance
+-- __index: first check class methods, then fall back to FindFirstChild (Roblox behavior)
+Instance.__index = function(self: Instance, key: string): any
+	-- Check class methods first
+	local method = rawget(Instance, key)
+	if method ~= nil then
+		return method
+	end
+	-- Fall back to child lookup (Roblox: instance.Name resolves children)
+	if type(key) == "string" then
+		return self:FindFirstChild(key)
+	end
+	return nil
+end
 
 function Instance.new(className: string, name: string): Instance
 	return setmetatable({
@@ -80,11 +92,12 @@ end
 
 local function buildTree(dirPath: string, name: string?): Instance
 	local rootName = name or "Root"
-	local folder = Instance.new("Folder", rootName)
 
 	if not fs.isDir(dirPath) then
-		return folder
+		return Instance.new("Folder", rootName)
 	end
+
+	local folder = Instance.new("Folder", rootName)
 
 	local entries = fs.readDir(dirPath)
 	table.sort(entries) -- deterministic order
@@ -94,11 +107,38 @@ local function buildTree(dirPath: string, name: string?): Instance
 		if fs.isDir(fullPath) then
 			-- Strip trailing / from entry name if present
 			local dirName = entry:gsub("/$", "")
-			local child = buildTree(fullPath, dirName)
-			folder:AddChild(child)
-		elseif entry:match("%.luau$") then
-			-- ModuleScript — name is filename without extension
-			local moduleName = entry:gsub("%.luau$", "")
+			-- Check for init.lua/init.luau — if present, the directory IS a ModuleScript
+			local initFile = nil
+			if fs.isFile(fullPath .. "/init.luau") then
+				initFile = fullPath .. "/init.luau"
+			elseif fs.isFile(fullPath .. "/init.lua") then
+				initFile = fullPath .. "/init.lua"
+			end
+			if initFile then
+				local mod = Instance.new("ModuleScript", dirName)
+				mod._source = initFile
+				-- Also add sibling .lua/.luau files as child ModuleScripts
+				for _, childEntry in fs.readDir(fullPath) do
+					if childEntry:match("%.luau?$") then
+						local childName = childEntry:gsub("%.luau?$", "")
+						if childName ~= "init" then
+							local childMod = Instance.new("ModuleScript", childName)
+							childMod._source = fullPath .. "/" .. childEntry
+							mod:AddChild(childMod)
+						end
+					elseif fs.isDir(fullPath .. "/" .. childEntry) then
+						local childTree = buildTree(fullPath .. "/" .. childEntry, childEntry)
+						mod:AddChild(childTree)
+					end
+				end
+				folder:AddChild(mod)
+			else
+				local child = buildTree(fullPath, dirName)
+				folder:AddChild(child)
+			end
+		elseif entry:match("%.luau?$") then
+			-- ModuleScript — name is filename without extension (.luau or .lua)
+			local moduleName = entry:gsub("%.luau?$", "")
 			local mod = Instance.new("ModuleScript", moduleName)
 			mod._source = fullPath
 			folder:AddChild(mod)
@@ -115,9 +155,9 @@ end
 -- Shared state for the runtime
 local moduleCache: { [Instance]: any } = {}
 local sharedG: { [string]: any } = {}
+local sharedEnv: { [string]: any } = {} -- injected into every module's environment
 
 -- Forward declarations
-local TS: { [string]: any }
 local buildModuleEnv: (Instance) -> { [string]: any }
 
 -- Custom require that handles ModuleScript instances
@@ -145,11 +185,6 @@ local function customRequire(target: any): any
 
 	local source = fs.readFile(inst._source :: string)
 
-	-- Register TS in _G for this script (roblox-ts convention)
-	if not sharedG[inst] then
-		sharedG[inst] = TS
-	end
-
 	local env = buildModuleEnv(inst)
 
 	local loadOk, loadResult = pcall(luau.load, source, inst.Name)
@@ -172,137 +207,38 @@ local function customRequire(target: any): any
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- TS runtime — mirrors roblox-ts RuntimeLib.lua
--- ═══════════════════════════════════════════════════════════════════════════
-
-local currentlyLoading: { [Instance]: Instance? } = {}
-local registeredLibraries: { [Instance]: boolean } = {}
-
-TS = {
-	Promise = nil, -- set externally if Promise.lua is available
-
-	import = function(context: Instance, module: Instance, ...: string): any
-		-- Navigate the instance tree: module:WaitForChild(arg1):WaitForChild(arg2)...
-		for i = 1, select("#", ...) do
-			local childName = select(i, ...)
-			module = module:WaitForChild(childName)
-		end
-
-		if module.ClassName ~= "ModuleScript" then
-			error(
-				string.format(
-					"Failed to import! Expected ModuleScript, got %s (%s)",
-					module.ClassName,
-					module:GetFullName()
-				),
-				2
-			)
-		end
-
-		currentlyLoading[context] = module
-
-		-- Circular dependency detection
-		local currentModule: Instance? = module
-		local depth = 0
-		while currentModule do
-			depth += 1
-			currentModule = currentlyLoading[currentModule]
-			if currentModule == module then
-				local str = module.Name
-				local walk: Instance? = module
-				for _ = 1, depth do
-					walk = currentlyLoading[walk]
-					if walk then
-						str = str .. "  ⇒ " .. walk.Name
-					end
-				end
-				error("Failed to import! Detected a circular dependency chain: " .. str, 2)
-			end
-		end
-
-		-- Register TS for this module
-		if not registeredLibraries[module] then
-			if sharedG[module] then
-				error("Invalid module access! Do you have multiple TS runtimes? " .. module:GetFullName(), 2)
-			end
-			sharedG[module] = TS
-			registeredLibraries[module] = true
-		end
-
-		local data = customRequire(module)
-
-		if currentlyLoading[context] == module then
-			currentlyLoading[context] = nil
-		end
-
-		return data
-	end,
-
-	getModule = function(context: Instance, scope: string, moduleName: string): Instance
-		local object: Instance? = context
-		while object do
-			local nodeModules = object:FindFirstChild("node_modules")
-			if nodeModules then
-				local scopeFolder = nodeModules:FindFirstChild(scope)
-				if scopeFolder then
-					local mod = scopeFolder:FindFirstChild(moduleName)
-					if mod then
-						return mod
-					end
-				end
-			end
-			object = object.Parent
-		end
-		error("roblox-ts: Could not find module: " .. moduleName, 2)
-	end,
-
-	instanceof = function(obj: any, class: any): boolean
-		if type(class) == "table" and type(class.instanceof) == "function" then
-			return class.instanceof(obj)
-		end
-		if type(obj) == "table" then
-			local mt = getmetatable(obj)
-			while mt ~= nil do
-				if mt == class then
-					return true
-				end
-				local inner = getmetatable(mt)
-				if inner then
-					mt = if type(inner) == "table" and rawget(inner, "__index") then inner.__index else nil
-				else
-					mt = nil
-				end
-			end
-		end
-		return false
-	end,
-
-	async = function(callback: (...any) -> ...any)
-		return function(...: any)
-			local n = select("#", ...)
-			local args = { ... }
-			-- Simple sync wrapper — Promises not fully supported in Lune runner
-			local ok, result = pcall(callback, unpack(args, 1, n))
-			if ok then
-				return result
-			else
-				error(result, 2)
-			end
-		end
-	end,
-}
-
--- ═══════════════════════════════════════════════════════════════════════════
 -- Module environment builder
 -- ═══════════════════════════════════════════════════════════════════════════
 
--- We pass a minimal environment; injectGlobals = true adds math, string, table, etc.
 buildModuleEnv = function(scriptInst: Instance): { [string]: any }
-	return {
+	local env: { [string]: any } = {
 		script = scriptInst,
 		_G = sharedG,
 		require = customRequire,
 	}
+	-- Merge shared environment (game, services, print, etc.)
+	for k, v in sharedEnv do
+		env[k] = v
+	end
+	return env
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- RuntimeLib loader — loads the real roblox-ts RuntimeLib.lua
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function loadRuntimeLib(includePath: string): { [string]: any }
+	-- Build a virtual tree for the include directory (RuntimeLib.lua + Promise.lua)
+	local includeTree = buildTree(includePath, "include")
+
+	local runtimeLibScript = includeTree:FindFirstChild("RuntimeLib")
+	if not runtimeLibScript then
+		error("RuntimeLib.lua not found in " .. includePath)
+	end
+
+	-- Load via customRequire — it handles require(script.Parent.Promise) internally
+	local TS = customRequire(runtimeLibScript)
+	return TS
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -315,16 +251,16 @@ return {
 	customRequire = customRequire,
 	sharedG = sharedG,
 	moduleCache = moduleCache,
-	TS = TS,
+	loadRuntimeLib = loadRuntimeLib,
+	setEnv = function(key: string, value: any)
+		sharedEnv[key] = value
+	end,
+	getEnv = function(key: string): any
+		return sharedEnv[key]
+	end,
 	resetCache = function()
 		for k in moduleCache do
 			moduleCache[k] = nil
-		end
-		for k in registeredLibraries do
-			registeredLibraries[k] = nil
-		end
-		for k in currentlyLoading do
-			currentlyLoading[k] = nil
 		end
 		-- Clear ModuleScript keys from sharedG (they're table keys, not string keys)
 		for k in sharedG do

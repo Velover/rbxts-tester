@@ -15,7 +15,8 @@ local Instance = instanceLib.Instance
 local buildTree = instanceLib.buildTree
 local customRequire = instanceLib.customRequire
 local sharedG = instanceLib.sharedG
-local TS = instanceLib.TS
+local loadRuntimeLib = instanceLib.loadRuntimeLib
+local setEnv = instanceLib.setEnv
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Path helpers
@@ -250,6 +251,78 @@ local function runTests(projectDir: string): RunResult
 
 	local rootTree = buildTree(outDir, "out")
 
+	-- Mount typeRoots into the tree so TS.getModule can resolve packages
+	if config.typeRoots then
+		for _, typeRoot in config.typeRoots do
+			-- Resolve to absolute path
+			local typeRootPath = typeRoot
+			if not typeRoot:match("^%a:") then
+				typeRootPath = normalizePath(absProjectDir .. "/" .. typeRoot)
+			end
+
+			if not fs.isDir(typeRootPath) then
+				continue
+			end
+
+			-- Build folder hierarchy matching the typeRoot path segments
+			-- e.g., "node_modules/@rbxts" → creates node_modules/@rbxts/ chain under rootTree
+			local segments: { string } = {}
+			for seg in typeRoot:gmatch("[^/]+") do
+				table.insert(segments, seg)
+			end
+
+			local current: Instance = rootTree
+			for _, seg in segments do
+				local child = current:FindFirstChild(seg)
+				if not child then
+					child = Instance.new("Folder", seg)
+					current:AddChild(child)
+				end
+				current = child
+			end
+
+			-- Populate the typeRoot folder with packages from disk
+			for _, pkgName in fs.readDir(typeRootPath) do
+				local pkgPath = normalizePath(typeRootPath .. "/" .. pkgName)
+				if fs.isDir(pkgPath) then
+					-- Check for init.lua/init.luau — the directory IS a ModuleScript
+					local initFile: string? = nil
+					if fs.isFile(pkgPath .. "/init.luau") then
+						initFile = pkgPath .. "/init.luau"
+					elseif fs.isFile(pkgPath .. "/init.lua") then
+						initFile = pkgPath .. "/init.lua"
+					end
+
+					if initFile then
+						local mod = Instance.new("ModuleScript", pkgName)
+						mod._source = initFile
+						-- Also populate children from the directory (sub-modules)
+						for _, childEntry in fs.readDir(pkgPath) do
+							if childEntry:match("%.luau?$") then
+								local childName = childEntry:gsub("%.luau?$", "")
+								if childName ~= "init" then
+									local childMod = Instance.new("ModuleScript", childName)
+									childMod._source = pkgPath .. "/" .. childEntry
+									mod:AddChild(childMod)
+								end
+							elseif fs.isDir(pkgPath .. "/" .. childEntry) then
+								local childTree = buildTree(pkgPath .. "/" .. childEntry, childEntry)
+								mod:AddChild(childTree)
+							end
+						end
+						current:AddChild(mod)
+					else
+						local pkgTree = buildTree(pkgPath, pkgName)
+						current:AddChild(pkgTree)
+					end
+				end
+			end
+
+			stdio.write(stdio.color("green") .. "[runner] " .. stdio.color("reset"))
+			print("Mounted typeRoot: " .. typeRoot .. " (" .. #fs.readDir(typeRootPath) .. " packages)")
+		end
+	end
+
 	instanceLib.resetCache()
 	for k in sharedG do
 		sharedG[k] = nil
@@ -258,7 +331,46 @@ local function runTests(projectDir: string): RunResult
 
 	local game = buildDataModel()
 
+	-- Set up shared environment — injected into ALL loaded modules (not just test files)
+	setEnv("game", game)
+	setEnv("workspace", game.Workspace)
+	setEnv("print", customPrint)
+	setEnv("warn", customWarn)
+	setEnv("tick", servicesLib.tick)
+	setEnv("task", servicesLib.task)
+	setEnv("DateTime", servicesLib.DateTimeService)
+	setEnv("wait", servicesLib.task.wait)
+	setEnv("spawn", servicesLib.task.spawn)
+	setEnv("delay", servicesLib.task.delay)
+	setEnv("Lune", {
+		fs = fs,
+		serde = serde,
+		process = process,
+		stdio = stdio,
+		task = require("@lune/task"),
+		datetime = require("@lune/datetime"),
+	})
+
+	-- Resolve include path (runner/integration/ where RuntimeLib.lua + Promise.lua are bundled)
+	local runnerDir = getCwd()
+	local includePath = normalizePath(runnerDir .. "/integration")
+	if not fs.isDir(includePath) then
+		error(
+			"Include directory not found: "
+				.. includePath
+				.. "\nExpected RuntimeLib.lua and Promise.lua in runner/integration/"
+		)
+	end
+
+	-- Load the real roblox-ts RuntimeLib — gives us TS.import, TS.getModule, etc.
+	stdio.write(stdio.color("green") .. "[runner] " .. stdio.color("reset"))
+	print("Loading RuntimeLib from " .. includePath)
+	local TS = loadRuntimeLib(includePath)
+
 	local function makeEnv(scriptInst: Instance): { [string]: any }
+		-- Register TS for this script (roblox-ts convention: local TS = _G[script])
+		sharedG[scriptInst] = TS
+
 		return {
 			game = game,
 			workspace = game.Workspace,
