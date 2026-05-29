@@ -3,24 +3,22 @@
 
 const _g = _G as Record<string, unknown>;
 
-type TestFn = () => void;
-
-interface TestEntry {
+interface TestCase {
 	name: string;
-	fn: TestFn;
+	fn: () => void;
 }
 
-const tests: TestEntry[] = [];
-let initFn: TestFn | undefined;
-let currentBeforeEach: TestFn | undefined;
-let currentAfterEach: TestFn | undefined;
+const tests: Array<TestCase> = [];
+let initFn: (() => void) | undefined;
+let currentBeforeEach: (() => void) | undefined;
+let currentAfterEach: (() => void) | undefined;
 
 /**
  * Register a setup function that runs ONLY when test env is active.
  * Call at the top level of your test file.
  */
-export function testInit(fn: TestFn) {
-	if (_g["test_env"] === true) {
+export function testInit(fn: () => void) {
+	if ((_g as { test_env?: boolean }).test_env === true) {
 		initFn = fn;
 	}
 }
@@ -28,8 +26,8 @@ export function testInit(fn: TestFn) {
 /**
  * Register a beforeEach hook.
  */
-export function beforeEach(fn: TestFn) {
-	if (_g["test_env"] === true) {
+export function beforeEach(fn: () => void) {
+	if ((_g as { test_env?: boolean }).test_env === true) {
 		currentBeforeEach = fn;
 	}
 }
@@ -37,8 +35,8 @@ export function beforeEach(fn: TestFn) {
 /**
  * Register an afterEach hook.
  */
-export function afterEach(fn: TestFn) {
-	if (_g["test_env"] === true) {
+export function afterEach(fn: () => void) {
+	if ((_g as { test_env?: boolean }).test_env === true) {
 		currentAfterEach = fn;
 	}
 }
@@ -46,8 +44,8 @@ export function afterEach(fn: TestFn) {
 /**
  * Register a test case. Only registered when test env is active.
  */
-export function test(name: string, fn: TestFn) {
-	if (_g["test_env"] === true) {
+export function test(name: string, fn: () => void) {
+	if ((_g as { test_env?: boolean }).test_env === true) {
 		tests.push({ name, fn });
 	}
 }
@@ -60,14 +58,14 @@ export const it = test;
 /**
  * Expect function for assertions.
  */
-export function expect(value: unknown) {
+export function expect<T>(value: T) {
 	return {
-		toBe(expected: unknown) {
+		toBe(expected: T) {
 			if (value !== expected) {
 				error(`Expected ${tostring(expected)} but got ${tostring(value)}`, 2);
 			}
 		},
-		toEqual(expected: unknown) {
+		toEqual(expected: T) {
 			if (type(value) === "table" && type(expected) === "table") {
 				const v = value as Record<string, unknown>;
 				const e = expected as Record<string, unknown>;
@@ -86,12 +84,12 @@ export function expect(value: unknown) {
 			}
 		},
 		toBeTruthy() {
-			if (!value) {
+			if (!(value !== 0 && value === (value as unknown as number) && value !== ("" as unknown as T) && value)) {
 				error(`Expected truthy but got ${tostring(value)}`, 2);
 			}
 		},
 		toBeFalsy() {
-			if (value) {
+			if (value !== 0 && value === (value as unknown as number) && value !== ("" as unknown as T) && value) {
 				error(`Expected falsy but got ${tostring(value)}`, 2);
 			}
 		},
@@ -113,38 +111,38 @@ export function expect(value: unknown) {
 			}
 		},
 		toBeGreaterThan(expected: number) {
-			if (type(value) !== "number" || (value as number) <= expected) {
+			if (type(value) !== "number" || (value as unknown as number) <= expected) {
 				error(`Expected ${tostring(value)} > ${tostring(expected)}`, 2);
 			}
 		},
 		toBeLessThan(expected: number) {
-			if (type(value) !== "number" || (value as number) >= expected) {
+			if (type(value) !== "number" || (value as unknown as number) >= expected) {
 				error(`Expected ${tostring(value)} < ${tostring(expected)}`, 2);
 			}
 		},
 		toBeGreaterThanOrEqual(expected: number) {
-			if (type(value) !== "number" || (value as number) < expected) {
+			if (type(value) !== "number" || (value as unknown as number) < expected) {
 				error(`Expected ${tostring(value)} >= ${tostring(expected)}`, 2);
 			}
 		},
 		toBeLessThanOrEqual(expected: number) {
-			if (type(value) !== "number" || (value as number) > expected) {
+			if (type(value) !== "number" || (value as unknown as number) > expected) {
 				error(`Expected ${tostring(value)} <= ${tostring(expected)}`, 2);
 			}
 		},
 		toContainSubstring(sub: string) {
-			if (type(value) !== "string" || !(value as string).find(sub)[0]) {
+			if (type(value) !== "string" || !(value as unknown as string).find(sub)) {
 				error(`Expected string containing "${sub}" but got ${tostring(value)}`, 2);
 			}
 		},
 		toHaveLength(expected: number) {
 			if (type(value) === "table") {
-				const len = (value as unknown[]).size();
+				const len = (value as unknown as Array<unknown>).size();
 				if (len !== expected) {
 					error(`Expected length ${expected} but got ${len}`, 2);
 				}
 			} else if (type(value) === "string") {
-				const len = (value as string).size();
+				const len = (value as unknown as string).size();
 				if (len !== expected) {
 					error(`Expected length ${expected} but got ${len}`, 2);
 				}
@@ -165,7 +163,9 @@ export function expect(value: unknown) {
  * Only runs when test env is active.
  */
 export function runTests() {
-	if (_g["test_env"] !== true) return;
+	if ((_g as { test_env?: boolean }).test_env !== true) {
+		return;
+	}
 
 	print("\n[tests] Running tests...");
 

@@ -9,8 +9,12 @@ export function multiply(a: number, b: number): number {
 }
 
 export function factorial(n: number): number {
-	if (n < 0) error("factorial: n must be non-negative");
-	if (n <= 1) return 1;
+	if (n < 0) {
+		error("factorial: n must be non-negative");
+	}
+	if (n <= 1) {
+		return 1;
+	}
 	let result = 1;
 	for (let i = 2; i <= n; i++) {
 		result *= i;
@@ -19,8 +23,12 @@ export function factorial(n: number): number {
 }
 
 export function fibonacci(n: number): number {
-	if (n < 0) error("fibonacci: n must be non-negative");
-	if (n <= 1) return n;
+	if (n < 0) {
+		error("fibonacci: n must be non-negative");
+	}
+	if (n <= 1) {
+		return n;
+	}
 	let a = 0;
 	let b = 1;
 	for (let i = 2; i <= n; i++) {
@@ -66,11 +74,11 @@ export function sum(arr: number[]): number {
 }
 
 export function unique<T extends defined>(arr: T[]): T[] {
-	const seen = new Set<T>();
+	const seen = new Map<T, boolean>();
 	const result: T[] = [];
 	for (const v of arr) {
-		if (!seen.has(v)) {
-			seen.add(v);
+		if (!seen.get(v)) {
+			seen.set(v, true);
 			result.push(v);
 		}
 	}

@@ -2,10 +2,10 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Lune: Run active script",
+      "label": "Lute: Run active script",
       "type": "shell",
-      "command": "lune",
-      "args": ["run", "runner.luau", "${relativeFile}"],
+      "command": "lute",
+      "args": ["run", "runner_lute.luau", "${relativeFile}"],
       "group": {
         "kind": "build",
         "isDefault": true
@@ -19,10 +19,10 @@
       "problemMatcher": []
     },
     {
-      "label": "Lune: Run hello.luau",
+      "label": "Lute: Run hello.luau",
       "type": "shell",
-      "command": "lune",
-      "args": ["run", "runner.luau", "scripts/hello.luau"],
+      "command": "lute",
+      "args": ["run", "runner_lute.luau", "scripts/hello.luau"],
       "group": "build",
       "presentation": {
         "echo": true,
@@ -33,10 +33,10 @@
       "problemMatcher": []
     },
     {
-      "label": "Lune: Run data_processing.luau",
+      "label": "Lute: Run data_processing.luau",
       "type": "shell",
-      "command": "lune",
-      "args": ["run", "runner.luau", "scripts/data_processing.luau"],
+      "command": "lute",
+      "args": ["run", "runner_lute.luau", "scripts/data_processing.luau"],
       "group": "build",
       "presentation": {
         "echo": true,

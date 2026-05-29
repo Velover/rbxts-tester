@@ -1,11 +1,12 @@
 // math.test.ts — Tests for math utility functions
+
 import { testInit, test, expect, runTests, beforeEach } from "../test";
 import { add, multiply, factorial, fibonacci, isPrime, clamp, lerp } from "../utils";
 
 // testInit only runs when _G.test_env === true
 testInit(() => {
 	print("[math.test] Setting up math test environment...");
-	(_G as Record<string, unknown>)["math_debug"] = true;
+	(_G as Record<string, unknown>).math_debug = true;
 });
 
 beforeEach(() => {
@@ -13,7 +14,6 @@ beforeEach(() => {
 });
 
 // ── Basic arithmetic ────────────────────────────────────────────────────────
-
 test("add: positive numbers", () => {
 	expect(add(2, 3)).toBe(5);
 	expect(add(0, 0)).toBe(0);
@@ -33,7 +33,6 @@ test("multiply: basic", () => {
 });
 
 // ── Factorial ───────────────────────────────────────────────────────────────
-
 test("factorial: small values", () => {
 	expect(factorial(0)).toBe(1);
 	expect(factorial(1)).toBe(1);
@@ -42,11 +41,12 @@ test("factorial: small values", () => {
 });
 
 test("factorial: errors on negative", () => {
-	expect(() => factorial(-1)).toThrow();
+	expect(() => {
+		return factorial(-1);
+	}).toThrow();
 });
 
 // ── Fibonacci ───────────────────────────────────────────────────────────────
-
 test("fibonacci: sequence", () => {
 	expect(fibonacci(0)).toBe(0);
 	expect(fibonacci(1)).toBe(1);
@@ -57,7 +57,6 @@ test("fibonacci: sequence", () => {
 });
 
 // ── Prime checking ──────────────────────────────────────────────────────────
-
 test("isPrime: known primes", () => {
 	expect(isPrime(2)).toBeTruthy();
 	expect(isPrime(3)).toBeTruthy();
@@ -78,7 +77,6 @@ test("isPrime: non-primes", () => {
 });
 
 // ── Clamp & Lerp ────────────────────────────────────────────────────────────
-
 test("clamp: range enforcement", () => {
 	expect(clamp(5, 0, 10)).toBe(5);
 	expect(clamp(-5, 0, 10)).toBe(0);

@@ -1,0 +1,1 @@
+{ "expensive": [{ "id": 1,  "name": "Sword",  "value": 150 }, { "id": 2,  "name": "Shield",  "value": 200 }, { "id": 5,  "name": "Staff",  "value": 175 }],  "script": "data_processing",  "totalValue": 695}
